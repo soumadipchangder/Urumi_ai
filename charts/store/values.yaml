@@ -1,0 +1,86 @@
+# Default values for store chart
+# This is a YAML-formatted file.
+
+# Store metadata
+store:
+  id: ""  # Will be set during provisioning
+  name: ""  # Store display name
+  engine: "woocommerce"  # woocommerce | medusa
+
+# Ingress configuration
+ingress:
+  enabled: true
+  className: "nginx"
+  annotations: {}
+  host: ""  # Will be set during provisioning (e.g., store-123.localhost)
+  tls:
+    enabled: false  # TLS for production via cert-manager
+
+# WooCommerce configuration
+woocommerce:
+  enabled: true
+  image:
+    repository: wordpress
+    tag: "6.4-apache"
+    pullPolicy: IfNotPresent
+  replicas: 1
+  resources:
+    requests:
+      cpu: 200m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  env:
+    WORDPRESS_DB_HOST: "mysql"
+    WORDPRESS_DB_NAME: "wordpress"
+    WORDPRESS_DB_USER: "wordpress"
+    WORDPRESS_DB_PASSWORD: ""  # Will be set via secret
+
+# MySQL database configuration
+mysql:
+  enabled: true
+  image:
+    repository: mysql
+    tag: "8.0"
+    pullPolicy: IfNotPresent
+  storage:
+    size: 10Gi
+    storageClassName: ""  # Will use default storage class
+  rootPassword: "changeme"  # Must be overridden in local/prod values
+  database: "wordpress"
+  user: "wordpress"
+  password: "wordpress123"  # Must be overridden in local/prod values
+  resources:
+    requests:
+      cpu: 200m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+# MedusaJS configuration (stubbed for Round 1)
+medusa:
+  enabled: false
+  image:
+    repository: medusajs/medusa
+    tag: "latest"
+    pullPolicy: IfNotPresent
+
+# Service account and RBAC
+serviceAccount:
+  create: true
+  name: ""
+
+# Pod security context
+podSecurityContext:
+  fsGroup: 1000
+
+# Security context
+securityContext:
+  capabilities:
+    drop:
+    - ALL
+  readOnlyRootFilesystem: false
+  runAsNonRoot: true
+  runAsUser: 1000

@@ -1,0 +1,63 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "store.fullname" . }}-wordpress
+  labels:
+    app.kubernetes.io/component: wordpress
+    {{- include "store.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.woocommerce.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: wordpress
+      {{- include "store.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: wordpress
+        {{- include "store.selectorLabels" . | nindent 8 }}
+    spec:
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      serviceAccountName: {{ include "store.serviceAccountName" . }}
+      containers:
+    spec:
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      serviceAccountName: {{ include "store.serviceAccountName" . }}
+      containers:
+        - name: wordpress
+          image: "{{ .Values.woocommerce.image.repository }}:{{ .Values.woocommerce.image.tag }}"
+          imagePullPolicy: {{ .Values.woocommerce.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 80
+          env:
+            - name: WORDPRESS_DB_HOST
+              value: "{{ include "store.fullname" . }}-mysql"
+            - name: WORDPRESS_DB_NAME
+              value: {{ .Values.woocommerce.env.WORDPRESS_DB_NAME | quote }}
+            - name: WORDPRESS_DB_USER
+              value: {{ .Values.woocommerce.env.WORDPRESS_DB_USER | quote }}
+            - name: WORDPRESS_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "store.dbSecretName" . }}
+                  key: mysql-password
+          readinessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.woocommerce.resources | nindent 12 }}
+

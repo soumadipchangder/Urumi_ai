@@ -1,0 +1,12 @@
+1. Get the application URL:
+{{- if .Values.ingress.enabled }}
+  echo "http{{ if .Values.ingress.tls.enabled }}s{{ end }}://{{ .Values.ingress.host }}/"
+{{- else }}
+  echo "Ingress is disabled. Enable it via values.ingress.enabled=true"
+{{- end }}
+
+2. Store Information:
+   Store ID: {{ .Values.store.id }}
+   Store Name: {{ .Values.store.name }}
+   Engine: {{ .Values.store.engine }}
+   Namespace: {{ .Release.Namespace }}

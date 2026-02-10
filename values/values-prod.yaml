@@ -1,0 +1,31 @@
+# Production values for store chart
+# Used with k3s VPS deployments
+
+ingress:
+  enabled: true
+  className: "nginx"
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+  # Host will be set per-store during provisioning
+  # Format: store-{id}.yourdomain.com
+  tls:
+    enabled: true
+
+mysql:
+  # IMPORTANT: Override rootPassword and password with secure values in production
+  # Use strong, randomly generated passwords
+  rootPassword: "CHANGE_ME_ROOT_PASSWORD"
+  password: "CHANGE_ME_WORDPRESS_PASSWORD"
+  storage:
+    storageClassName: "local-path"  # k3s default, adjust as needed
+    size: 20Gi  # Larger for production
+
+woocommerce:
+  replicas: 2  # HA for production
+  resources:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi

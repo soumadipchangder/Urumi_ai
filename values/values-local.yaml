@@ -1,0 +1,26 @@
+# Local development values for store chart
+# Used with kind/minikube/k3d clusters
+
+ingress:
+  enabled: true
+  className: "nginx"
+  annotations: {}
+  # Host will be set per-store during provisioning
+  # Format: store-{id}.localhost
+  tls:
+    enabled: false
+
+mysql:
+  rootPassword: "root-dev-password"
+  password: "wordpress-dev-password"
+  storage:
+    storageClassName: "standard"  # Adjust based on your local cluster
+
+woocommerce:
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
