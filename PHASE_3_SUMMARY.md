@@ -25,7 +25,146 @@ All operations are:
 
 ---
 
-## 📁 Project Structure
+## Idempotency & Failure Recovery
+
+### Store Creation is Idempotent
+
+**Guarantee**: Calling `POST /stores` multiple times with the same `store_id` does not create duplicate resources.
+
+**How it works**:
+
+```bash
+# First call
+curl -X POST http://localhost:8000/stores \
+  -d '{"store_id": "acme", "engine": "woocommerce"}'
+# Response: 201 Created, status "Provisioning"
+
+# Second call (same store_id) - 5 seconds later
+curl -X POST http://localhost:8000/stores \
+  -d '{"store_id": "acme", "engine": "woocommerce"}'
+# Response: 400 Bad Request, "Store already exists" or 201 "Retry" (configurable)
+```
+
+**Implementation Details**:
+
+1. **SQLite State Check**: `StoreDatabase.get_store()` checks if store already exists
+2. **Helm Idempotency**: `helm upgrade --install` is atomic
+   - If release exists: performs upgrade (no-op if values unchanged)
+   - If release missing: performs install
+3. **No Resource Duplication**: Kubernetes prevents duplicate objects (same namespace + name)
+
+### Helm Uses `upgrade --install`
+
+Every provisioning operation uses the same idempotent command:
+
+```bash
+helm upgrade --install store-{store_id} \
+  ../charts/store \
+  -f ../values/values-local.yaml \
+  --set namespace=store-{store_id}
+```
+
+**Idempotency Properties**:
+- ✅ Safe to run twice in a row (no harm)
+- ✅ Retries succeed if network failed mid-install
+- ✅ Updates config if values change
+- ✅ Kubernetes-native (no race conditions)
+
+### Store State is Persisted in SQLite
+
+State survives:
+- ✅ API crashes or restarts
+- ✅ Kubernetes cluster events
+- ✅ Failed provisioning attempts (status = Failed)
+
+**Database Schema**:
+
+```sql
+CREATE TABLE stores (
+    store_id TEXT PRIMARY KEY,           -- Immutable key
+    engine TEXT,                         -- woocommerce or medusa
+    status TEXT,                         -- Provisioning | Ready | Failed | Deleted
+    namespace TEXT,                      -- Kubernetes namespace
+    url TEXT,                            -- http://store-id.localhost
+    created_at TEXT,                     -- ISO 8601 timestamp
+    updated_at TEXT,                     -- ISO 8601 timestamp
+    error_message TEXT                   -- Helm error if failed
+);
+```
+
+### API Restarts Do Not Affect Existing Stores
+
+**Scenario**: API crashes while provisioning 10 stores.
+
+```
+Before crash:
+├─ store-1: Provisioning
+├─ store-2: Provisioning
+├─ store-3: Ready
+├─ store-4: Ready
+
+API CRASHES (PID 12345 killed)
+
+After restart:
+├─ store-1: Provisioning (still in DB)
+├─ store-2: Provisioning (still in DB)
+├─ store-3: Ready (still in DB)
+├─ store-4: Ready (still in DB)
+
+Kubernetes resources also persist (independent of API state)
+```
+
+**What happens on restart**:
+1. API reads SQLite: loads all store records
+2. GET /stores returns exact state from DB
+3. Background Helm operations continue (or can be retried)
+4. No resource loss
+
+### Retry Strategy
+
+If a store fails to provision:
+
+```bash
+# 1. Check status
+curl http://localhost:8000/stores/acme
+# {
+#   "status": "Failed",
+#   "error_message": "Chart version 1.0.0 not found"
+# }
+
+# 2. Retry (same POST call)
+curl -X POST http://localhost:8000/stores \
+  -d '{"store_id": "acme", "engine": "woocommerce"}'
+# Returns: 400 "Store already exists" or handles retry
+# Implementation allows retry if status was Failed or Provisioning
+
+# 3. Monitor progress
+curl http://localhost:8000/stores/acme
+# {
+#   "status": "Ready"  # After 10 seconds
+# }
+```
+
+**Helm Retries**: If `helm upgrade` times out, you can safely run it again:
+
+```bash
+helm upgrade --install store-acme ../charts/store \
+  -f values-local.yaml
+# If release was half-created, this completes it
+# If release was fully created, this is a no-op
+```
+
+### Key Guarantees
+
+| Failure Scenario | Result | Recovery |
+|------------------|--------|----------|
+| Network timeout during POST | Store record created, Helm may retry | Automatic retry or manual DELETE + POST |
+| API crash mid-provisioning | State saved in SQLite | Restart API, status is preserved |
+| Helm chart error | Status = Failed, error_message set | Fix values file, retry manually |
+| Kubernetes node dies | Pods lost, but Deployment replicas them | Helm idempotency handles recovery |
+| Duplicate POST (same store) | Already exists check | Returns 400 or allows retry if Failed |
+
+---
 
 ```
 platform/

@@ -556,12 +556,114 @@ curl -X DELETE http://localhost:8000/stores/test-1
 
 ```python
 # From stores.py POST endpoint
-# We return
- Provisioning immediately because:
+# We return Provisioning immediately because:
 # - Fast API response (good UX)
 # - Helm handles retries (idempotent)
 # - Client polls GET /stores/{id} for status
 # - Future: WebSocket for real-time updates
+```
+
+## Production / VPS Deployment (k3s)
+
+This API is designed to run identically on local (kind) and production (k3s VPS). **No code changes are required** — only Helm values differ.
+
+### Key Principle
+
+The **same Helm charts** (`../charts/store`) work for both environments. Configuration is driven entirely by values files:
+- Local development: `values-local.yaml`
+- Production VPS: `values-prod.yaml`
+
+### Deployment Matrix
+
+| Concern | Local Development | Production (VPS k3s) |
+|---------|-------------------|----------------------|
+| **Kubernetes** | kind (containerized) | k3s (lightweight, single-node or HA) |
+| **Ingress Host** | *.localhost | *.example.com (your domain) |
+| **Storage Class** | standard (local volumes) | local-path or longhorn (persistent) |
+| **TLS/SSL** | Disabled (http://) | Optional (enable in values-prod.yaml) |
+| **Secrets Management** | Kubernetes Secrets (plaintext) | Kubernetes Secrets (rotate regularly) |
+| **Database** | MySQL 8.0 in pod | MySQL 8.0 in pod (or external RDS) |
+| **WordPress** | Latest tag | Pinned version in values-prod.yaml |
+| **Resource Limits** | Not enforced | Enforced (ResourceQuota + LimitRange) |
+| **Monitoring** | Logs only | Logs + Prometheus + Grafana (optional) |
+
+### Running on k3s VPS
+
+```bash
+# 1. Install k3s on VPS
+curl -sfL https://get.k3s.io | sh -
+
+# 2. Configure kubectl to use remote cluster
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+
+# 3. Start API (only env vars change)
+export ENVIRONMENT=prod
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+export VALUES_DIR=../values
+export HELM_CHART_PATH=../charts/store
+
+python3 -m uvicorn app.main:app --host 0.0.0.0 --port 8000
+
+# 4. API automatically uses values-prod.yaml
+# No other changes needed
+```
+
+### Configuration via values-prod.yaml
+
+Example production values:
+
+```yaml
+# values-prod.yaml
+wordpress:
+  image:
+    tag: "6.4.2"  # Pin version instead of latest
+  replicaCount: 2  # High availability
+
+mysql:
+  password: "{{ secrets.mysql_password }}"  # Use secrets management
+  resources:
+    requests:
+      memory: "512Mi"
+      cpu: "250m"
+
+ingress:
+  enabled: true
+  className: "traefik"  # k3s default
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"  # Optional: TLS
+  hosts:
+    - host: "*.example.com"  # Your domain
+      paths:
+        - path: /
+          pathType: Prefix
+
+globalResourceQuotas:
+  enabled: true  # Enforces namespace-level limits
+```
+
+### No Code Changes Required
+
+The API code is environment-agnostic:
+- ✅ Reads `ENVIRONMENT` variable
+- ✅ Uses values file from `VALUES_DIR`
+- ✅ Applies same Helm charts across all clusters
+- ✅ Persists state to SQLite (or easily swap to PostgreSQL)
+
+### Migrate from Local to Production
+
+```bash
+# 1. Backup local database (optional)
+cp /tmp/platform_stores.db /backups/platform_stores.db.backup
+
+# 2. Copy values-prod.yaml to VPS
+scp values/values-prod.yaml ubuntu@vps.example.com:/home/ubuntu/values/
+
+# 3. On VPS: Update environment variables and restart
+export ENVIRONMENT=prod
+# ... restart API ...
+
+# 4. Existing stores in SQLite will remain (DB migration optional)
+# Or: Start fresh with new production stores
 ```
 
 ## License
